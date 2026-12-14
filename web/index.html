@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NOC Night Shift Handover Console</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #131a26;
+      --border: #232f42;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+      margin-bottom: 20px;
+    }
+    header h1 { font-size: 1.35rem; font-weight: 700; }
+    .badge {
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 0.85rem;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+    .kpi-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-val { font-size: 1.65rem; font-weight: 700; margin-top: 4px; }
+    .kpi-sub { color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+    .section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 22px;
+    }
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .section h2 { font-size: 1.05rem; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, input {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button.active { border-color: var(--accent); color: var(--accent); }
+    .legend { display: flex; gap: 14px; font-size: 0.8rem; color: var(--muted); flex-wrap: wrap; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+    .canvas-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #090d14;
+    }
+    canvas { display: block; cursor: crosshair; }
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid var(--accent);
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      display: none;
+      z-index: 99;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .pill-unplanned { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .pill-planned { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+    .pill-sleep { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>NOC Night Shift Handover Console</h1>
+      <div style="color: var(--muted); font-size: 0.85rem;">480 Cells · 576 Intervals (2026-12-07 00:00Z – 2026-12-09 00:00Z)</div>
+    </div>
+    <div class="badge" id="ref-badge">handover_ref: loading...</div>
+  </header>
+
+  <div class="kpi-grid" id="kpi-grid"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <h2>1 · Sleeping Cell Suspects (Day 2 Healthy Availability, Zero Traffic vs. Busy Day 1)</h2>
+      <span class="pill pill-sleep" id="sleep-count">0 suspects</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Cell ID</th>
+          <th>Site / Cluster</th>
+          <th>Vendor / Band</th>
+          <th>Day 2 Sleep Window</th>
+          <th>Duration</th>
+          <th>Day 1 Baseline (Same Time)</th>
+          <th>Day 2 Observed</th>
+        </tr>
+      </thead>
+      <tbody id="sleeping-body"></tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <div class="section-header">
+      <h2>2 · All 480 Cells × 576 Intervals Timeline Map</h2>
+      <div class="legend">
+        <span><i class="dot" style="background:#10b981"></i>Active (Traffic OK)</span>
+        <span><i class="dot" style="background:#ef4444"></i>Down (avail_sec = 0)</span>
+        <span><i class="dot" style="background:#f59e0b"></i>Sleeping Suspect</span>
+        <span><i class="dot" style="background:#475569"></i>Missing Row</span>
+        <span><i class="dot" style="background:#1e293b; border:1px solid #475569"></i>Decommissioned</span>
+      </div>
+    </div>
+    <div style="margin-bottom: 10px; display:flex; gap:10px; align-items:center;">
+      <input type="text" id="cell-search" placeholder="Filter cell ID (e.g. MH6122 or MH6492)..." style="width:260px;" />
+      <span style="color:var(--muted); font-size:0.8rem;">Hover over any cell/interval block for exact timestamp &amp; status. White line = Day 2 start (interval 288).</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="heatmap" width="1152" height="960"></canvas>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-header">
+      <h2>3 · Site Outage Incidents (R4–R6)</h2>
+      <div class="controls">
+        <button class="active" onclick="setIncFilter('all', this)">All (25)</button>
+        <button onclick="setIncFilter('unplanned', this)">Unplanned Only (20)</button>
+        <button onclick="setIncFilter('planned', this)">Planned Only (5)</button>
+        <button onclick="setIncFilter('day2', this)">Day 2 / Last Night</button>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Site ID</th>
+          <th>Affected Cells</th>
+          <th>Start (UTC)</th>
+          <th>End (UTC)</th>
+          <th>IST Window</th>
+          <th>Duration</th>
+          <th>Classification</th>
+          <th>Maintenance Ticket</th>
+        </tr>
+      </thead>
+      <tbody id="incidents-body"></tbody>
+    </table>
+  </div>
+
+  <div id="tooltip"></div>
+
+  <script>
+    let DATA = null;
+    let incFilter = 'all';
+    let filteredHeatmapCells = [];
+
+    const COLORS = {
+      0: '#475569',
+      1: '#10b981',
+      2: '#ef4444',
+      3: '#f59e0b',
+      4: '#1e293b',
+    };
+    const LABELS = {
+      0: 'Missing Row (Not Down)',
+      1: 'Active / Normal',
+      2: 'Down (avail_sec = 0)',
+      3: 'Sleeping Cell Suspect',
+      4: 'Decommissioned',
+    };
+
+    async function init() {
+      const res = await fetch('/api/data');
+      DATA = await res.json();
+      document.getElementById('ref-badge').textContent = `handover_ref: ${DATA.handover_ref}`;
+
+      const m = DATA.metrics;
+      const b = DATA.benchmark;
+      const cards = [
+        { label: 'Clean Readings (R1)', val: m.clean_readings.toLocaleString(), sub: `From ${m.raw_rows.toLocaleString()} raw rows` },
+        { label: 'Total Traffic (R3)', val: `${m.total_traffic_gb.toLocaleString()} GB`, sub: '48h across 480 cells' },
+        { label: 'Unplanned Incidents', val: m.unplanned_incidents, sub: `${m.planned_incidents} planned maintenance` },
+        { label: 'Mean PRB Util (R7)', val: `${m.mean_prb_pct}%`, sub: 'CHARLIE normalized ×100' },
+        { label: 'Sleeping Cells (Day 2)', val: m.sleeping_cells_count, sub: 'avail_sec > 0, 0 bytes' },
+        { label: 'Pipeline Speed', val: `${Math.round(b.rows_per_sec).toLocaleString()} r/s`, sub: `${b.workers} workers (${b.elapsed_sec}s)` },
+      ];
+      document.getElementById('kpi-grid').innerHTML = cards.map(c => `
+        <div class="kpi-card">
+          <div class="kpi-label">${c.label}</div>
+          <div class="kpi-val">${c.val}</div>
+          <div class="kpi-sub">${c.sub}</div>
+        </div>
+      `).join('');
+
+      renderSleeping();
+      renderIncidents();
+      buildHeatmapIndex('');
+      drawHeatmap();
+    }
+
+    function renderSleeping() {
+      const list = DATA.sleeping_cells;
+      document.getElementById('sleep-count').textContent = `${list.length} suspects`;
+      document.getElementById('sleeping-body').innerHTML = list.map(s => `
+        <tr>
+          <td><strong>${s.cell_id}</strong></td>
+          <td>${s.site_id} · ${s.cluster}</td>
+          <td>${s.vendor} · ${s.band_mhz} MHz</td>
+          <td>${s.window_utc}</td>
+          <td>${s.intervals} intervals (${s.intervals * 5} min)</td>
+          <td>${s.day1_avg_mb_per_5m} MB/5m · PRB ${s.day1_avg_prb_pct}% · RRC ${s.day1_avg_rrc}</td>
+          <td><span class="pill pill-sleep">0 MB · PRB ${s.day2_avg_prb_pct}% · RRC 0</span></td>
+        </tr>
+      `).join('');
+    }
+
+    function setIncFilter(mode, btn) {
+      incFilter = mode;
+      document.querySelectorAll('.controls button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderIncidents();
+    }
+
+    function renderIncidents() {
+      const rows = DATA.incidents.filter(inc => {
+        if (incFilter === 'unplanned') return !inc.planned;
+        if (incFilter === 'planned') return inc.planned;
+        if (incFilter === 'day2') return inc.start_utc >= '2026-12-08T00:00:00Z';
+        return true;
+      });
+      document.getElementById('incidents-body').innerHTML = rows.map(inc => `
+        <tr>
+          <td><strong>${inc.site_id}</strong></td>
+          <td>${inc.cells.join(', ')}</td>
+          <td>${inc.start_utc}</td>
+          <td>${inc.end_utc}</td>
+          <td style="color:var(--muted)">${inc.start_ist} – ${inc.end_ist.split(' ')[1]}</td>
+          <td>${inc.duration_min} min</td>
+          <td><span class="pill ${inc.planned ? 'pill-planned' : 'pill-unplanned'}">${inc.planned ? 'Planned' : 'Unplanned'}</span></td>
+          <td>${inc.ticket ? `${inc.ticket} (${inc.activity})` : '—'}</td>
+        </tr>
+      `).join('');
+    }
+
+    function buildHeatmapIndex(query) {
+      const q = query.trim().toUpperCase();
+      filteredHeatmapCells = [];
+      DATA.heatmap.cell_ids.forEach((cid, idx) => {
+        if (!q || cid.includes(q)) {
+          filteredHeatmapCells.push({ cid, row: DATA.heatmap.matrix[idx] });
+        }
+      });
+    }
+
+    function drawHeatmap() {
+      const canvas = document.getElementById('heatmap');
+      const ctx = canvas.getContext('2d');
+      const rowH = Math.max(2, Math.floor(960 / Math.max(1, filteredHeatmapCells.length)));
+      canvas.height = Math.max(120, filteredHeatmapCells.length * rowH);
+      const colW = 2;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      filteredHeatmapCells.forEach((item, rIdx) => {
+        const y = rIdx * rowH;
+        for (let c = 0; c < 576; c++) {
+          ctx.fillStyle = COLORS[item.row[c]] || '#475569';
+          ctx.fillRect(c * colW, y, colW, rowH);
+        }
+      });
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(288 * colW, 0, 1, canvas.height);
+    }
+
+    document.getElementById('cell-search').addEventListener('input', (e) => {
+      buildHeatmapIndex(e.target.value);
+      drawHeatmap();
+    });
+
+    const canvas = document.getElementById('heatmap');
+    const tooltip = document.getElementById('tooltip');
+    canvas.addEventListener('mousemove', (e) => {
+      if (!filteredHeatmapCells.length) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const col = Math.min(575, Math.max(0, Math.floor(x / 2)));
+      const rowH = Math.max(2, Math.floor(960 / Math.max(1, filteredHeatmapCells.length)));
+      const rIdx = Math.min(filteredHeatmapCells.length - 1, Math.max(0, Math.floor(y / rowH)));
+      const item = filteredHeatmapCells[rIdx];
+      const code = item.row[col];
+      const ts = new Date(Date.parse('2026-12-07T00:00:00Z') + col * 300000).toISOString().replace('.000Z', 'Z');
+
+      tooltip.style.display = 'block';
+      tooltip.style.left = `${e.clientX + 14}px`;
+      tooltip.style.top = `${e.clientY + 14}px`;
+      tooltip.innerHTML = `<strong>${item.cid}</strong><br>${ts} (Slot ${col})<br>Status: <strong>${LABELS[code]}</strong>`;
+    });
+    canvas.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+
+    init();
+  </script>
+</body>
+</html>
