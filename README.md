@@ -14,25 +14,41 @@ A streaming, multi-worker telemetry ingestion pipeline and zero-login web operat
 
 
 
-\## 1. Architecture \& Repository Layout
+\## 1. How to Run It
 
 
 
-```text
+\### Prerequisites
 
-noc-kpi-pipeline/
+\* Python 3.10+ (uses only the Python standard library—no `pandas` or external packages required).
 
-├── src/
+\* Place the three dataset CSV files (`kpi\_5min.csv`, `cells.csv`, and `maintenance.csv`) inside a local `data/` folder in the repository root.
 
-│   ├── pipeline.py     # Streaming CSV reader, multi-worker deduplication, KPI \& sleeping cell detector
 
-│   └── server.py       # Built-in ThreadingHTTPServer exposing /api/\* with handover\_ref contract
 
-├── web/
+\### Run the Streaming CLI Pipeline \& Benchmark
 
-│   └── index.html      # Interactive NOC Handover Console (KPIs, Sleeping Cells, 480x576 Canvas Map, Outages)
+```bash
 
-├── .gitignore          # Excludes local raw dataset (data/) and generated output files
+\# Single-worker baseline
 
-└── README.md           # Documentation, anomaly write-up, benchmarks, and results
+python src/pipeline.py --data-dir data --workers 1 --out output.json
+
+
+
+\# Multi-worker execution (4 workers)
+
+python src/pipeline.py --data-dir data --workers 4 --out output.json
+
+```
+
+
+
+\### Launch the NOC Web Console
+
+```bash
+
+python src/server.py --data-dir data --workers 4 --port 8000
+
+```
 
